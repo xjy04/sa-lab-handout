@@ -13,7 +13,7 @@ public class CourseAnalysis extends ProgramAnalysis<CourseResult> {
 
     @Override
     public CourseResult analyze() {
-        var result = new TrivialSolver().solve();
+        var result = new SignAnalysis().solve();
         result.write();
         return result;
     }
