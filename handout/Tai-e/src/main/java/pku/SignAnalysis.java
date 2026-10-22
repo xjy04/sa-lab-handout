@@ -70,9 +70,9 @@ public class SignAnalysis {
     private Sign eval(Object rv, Map<Var, Sign> in) {
         if (rv instanceof IntLiteral lit) return Sign.vsign(lit.getValue());
         if (rv instanceof Var var) return in.getOrDefault(var, Sign.TOP);
-        if (rv instanceof NegExp neg)              // 一元负号：-x
+        if (rv instanceof NegExp neg) 
             return in.getOrDefault(neg.getOperand(), Sign.TOP).neg();
-        if (rv instanceof ArrayLengthExp) return Sign.NONNEG;   // args.length
+        if (rv instanceof ArrayLengthExp) return Sign.NONNEG; 
         if (rv instanceof BinaryExp b && b.getOperator() instanceof ArithmeticExp.Op op) {
             Sign l = in.getOrDefault(b.getOperand1(), Sign.TOP);
             Sign r = in.getOrDefault(b.getOperand2(), Sign.TOP);
@@ -84,6 +84,6 @@ public class SignAnalysis {
                 case REM -> l.rem(r);
             };
         }
-        return Sign.TOP;   // 其余形式一律过近似
+        return Sign.TOP;
     }
 }

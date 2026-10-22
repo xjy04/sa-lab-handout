@@ -1,7 +1,7 @@
 package pku;
 
 public enum Sign {
-    POS("+"), NEG("-"), ZERO("0"), NONNEG("+0"), NONPOS("-0"), TOP("+-0");
+    POS("+"), NEG("-"), ZERO("0"), NONNEG("+0"), NONPOS("-0"), TOP("+-0"),UNINIT("?");
 
     public String text;
 
@@ -12,7 +12,8 @@ public enum Sign {
     public static Sign vsign(int v) {
         return (v > 0) ? POS : ((v < 0) ? NEG : ZERO);
     }
-
+    
+	
     public Sign neg() {
         return switch (this) {
             case POS -> NEG;
@@ -35,18 +36,18 @@ public enum Sign {
         return this == ZERO || this == NONNEG || this == NONPOS || this == TOP;
     }
 
-    private Sign[] expand() {
+    public Sign[] expand() {
         return switch (this) {
             case POS -> new Sign[] { POS };
             case NEG -> new Sign[] { NEG };
             case ZERO -> new Sign[] { ZERO };
             case NONNEG -> new Sign[] { POS, ZERO };
             case NONPOS -> new Sign[] { NEG, ZERO };
-            case TOP -> new Sign[] { POS, NEG, ZERO };
+            default -> new Sign[] { POS, NEG, ZERO };
         };
     }
 
-    private Sign combine(boolean p, boolean n, boolean z) {
+    private static Sign combine(boolean p, boolean n, boolean z) {
         if (p && n)
             return TOP;
         if (p)
@@ -57,6 +58,8 @@ public enum Sign {
     }
 
     public Sign join(Sign o) {
+		if (this == UNINIT) return o;
+        if (o == UNINIT) return this;
         if (this == o)
             return this;
         boolean p = hasPos() || o.hasPos(), n = hasNeg() || o.hasNeg(), z = hasZero() || o.hasZero();
@@ -64,6 +67,7 @@ public enum Sign {
     }
 
     public Sign add(Sign o) {
+		if (this == UNINIT || o == UNINIT) return UNINIT;
         boolean p = false, n = false, z = false;
         for (Sign a : expand())
             for (Sign b : o.expand()) {
@@ -90,6 +94,7 @@ public enum Sign {
     }
 
     public Sign mul(Sign o) {
+		if (this == UNINIT || o == UNINIT) return UNINIT;
         boolean p = false, n = false, z = false;
         for (Sign a : expand())
             for (Sign b : o.expand()) {
@@ -104,6 +109,7 @@ public enum Sign {
     }
 
     public Sign div(Sign o) {
+		if (this == UNINIT || o == UNINIT) return UNINIT;
         if (o.hasZero())
             return TOP;
         boolean p = false, n = false, z = true;
@@ -120,6 +126,7 @@ public enum Sign {
     }
 
     public Sign rem(Sign o) {
+		if (this == UNINIT || o == UNINIT) return UNINIT;
         if (o.hasZero())
             return TOP;
         if (this == TOP)
@@ -128,4 +135,14 @@ public enum Sign {
             return ZERO;
         return hasNeg() ? NONPOS : NONNEG;
     }
+
+	public static java.util.Optional<Sign> of(boolean n, boolean z, boolean p) {
+        if (!p && !n && !z) return java.util.Optional.empty();
+        return java.util.Optional.of(combine(p, n, z));
+    }
+	public int idx() {
+		if(this==NEG) return 0;
+		else if(this==ZERO) return 1;
+		return 2;
+	}
 }

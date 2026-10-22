@@ -1,0 +1,56 @@
+[33mcommit cfab165b2eee061845910dca20215a7478d21d90[m
+Author: Flying2019 <815375530@qq.com>
+Date:   Mon Oct 19 19:39:05 2026 +0800
+
+    Update a2
+
+ .gitignore                                         |   1 [31m-[m
+ README.md                                          | 194 [32m++++++++++[m[31m-----------[m
+ docs/a1.md                                         | 168 [32m+++++++++[m[31m---------[m
+ docs/a2.md                                         |  72 [32m+++++++[m[31m-[m
+ handout/Tai-e/src/test/pku/a2/CallRoutes.java      |  21 [32m+++[m
+ .../Tai-e/src/test/pku/a2/CallerArgumentOrder.java |   9 [32m+[m
+ handout/Tai-e/src/test/pku/a2/MultiCaller.java     |  15 [32m++[m
+ handout/Tai-e/src/test/pku/a2/MultiFile.java       |  19 [32m++[m
+ .../Tai-e/src/test/pku/a2/NestedCallResult.java    |  10 [32m++[m
+ handout/Tai-e/src/test/pku/a2/QueryInCallee.java   |  19 [32m++[m
+ handout/Tai-e/src/test/pku/a2/Recursive.java       |  12 [32m++[m
+ .../Tai-e/src/test/pku/a2/RecursiveCallRoutes.java |  21 [32m+++[m
+ handout/Tai-e/src/test/pku/a2/RecursiveOrder.java  |  18 [32m++[m
+ handout/Tai-e/src/test/pku/a2/RecursiveResult.java |  16 [32m++[m
+ handout/Tai-e/src/test/pku/a2/StaticReturns.java   |  36 [32m++++[m
+ handout/Tai-e/src/test/pku/a2/VariableJoin.java    |  27 [32m+++[m
+ .../Tai-e/src/test/pku/a2/VariableNegation.java    |  24 [32m+++[m
+ handout/Tai-e/src/test/pku/a2/VariableOrder.java   |  11 [32m++[m
+ handout/Tai-e/src/test/pku/a2/VoidSideQuery.java   |  16 [32m++[m
+ handout/tests/a2/CallRoutes.java                   |  21 [32m+++[m
+ handout/tests/a2/CallRoutes.out                    |   3 [32m+[m
+ handout/tests/a2/CallerArgumentOrder.java          |   9 [32m+[m
+ handout/tests/a2/CallerArgumentOrder.out           |   1 [32m+[m
+ handout/tests/a2/MultiCaller.java                  |  15 [32m++[m
+ handout/tests/a2/MultiCaller.out                   |   2 [32m+[m
+ handout/tests/a2/MultiFile.java                    |  19 [32m++[m
+ handout/tests/a2/MultiFile.out                     |   1 [32m+[m
+ handout/tests/a2/NestedCallResult.java             |  10 [32m++[m
+ handout/tests/a2/NestedCallResult.out              |   1 [32m+[m
+ handout/tests/a2/QueryInCallee.java                |  19 [32m++[m
+ handout/tests/a2/QueryInCallee.out                 |   4 [32m+[m
+ handout/tests/a2/Recursive.java                    |  12 [32m++[m
+ handout/tests/a2/Recursive.out                     |   1 [32m+[m
+ handout/tests/a2/RecursiveCallRoutes.java          |  21 [32m+++[m
+ handout/tests/a2/RecursiveCallRoutes.out           |   4 [32m+[m
+ handout/tests/a2/RecursiveOrder.java               |  18 [32m++[m
+ handout/tests/a2/RecursiveOrder.out                |   2 [32m+[m
+ handout/tests/a2/RecursiveResult.java              |  16 [32m++[m
+ handout/tests/a2/RecursiveResult.out               |   2 [32m+[m
+ handout/tests/a2/StaticReturns.java                |  36 [32m++++[m
+ handout/tests/a2/StaticReturns.out                 |   8 [32m+[m
+ handout/tests/a2/VariableJoin.java                 |  27 [32m+++[m
+ handout/tests/a2/VariableJoin.out                  |   4 [32m+[m
+ handout/tests/a2/VariableNegation.java             |  24 [32m+++[m
+ handout/tests/a2/VariableNegation.out              |   4 [32m+[m
+ handout/tests/a2/VariableOrder.java                |  11 [32m++[m
+ handout/tests/a2/VariableOrder.out                 |   2 [32m+[m
+ handout/tests/a2/VoidSideQuery.java                |  16 [32m++[m
+ handout/tests/a2/VoidSideQuery.out                 |   2 [32m+[m
+ 49 files changed, 841 insertions(+), 183 deletions(-)
