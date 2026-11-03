@@ -1,5 +1,6 @@
 package pku;
 
+//import main.java.pku.PointerAnalysis;
 import pascal.taie.analysis.ProgramAnalysis;
 import pascal.taie.config.AnalysisConfig;
 
@@ -14,6 +15,7 @@ public class CourseAnalysis extends ProgramAnalysis<CourseResult> {
     @Override
     public CourseResult analyze() {
         var result = new InterSignAnalysis().solve();
+		new PointerAnalysis(result).solve();
         result.write();
         return result;
     }
