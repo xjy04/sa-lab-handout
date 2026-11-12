@@ -14,9 +14,8 @@ public class CourseAnalysis extends ProgramAnalysis<CourseResult> {
 
     @Override
     public CourseResult analyze() {
-        var result = new InterSignAnalysis().solve();
-		new InterPointerAnalysis(result).solve();
+		var result = CombinedAnalysis.run();
         result.write();
-        return result;
+    	return result;
     }
 }
