@@ -17,7 +17,7 @@ PYTHON ?= python3
 GRADLE ?= ./gradlew
 endif
 
-.PHONY: all build check test package smt-check a1 a2 a3 a4 a5 b1 b2 b3 help
+.PHONY: all build check test package smt-check a1 a2 a3 a4 a5 b1 b2 help
 all: build
 
 build:
@@ -47,7 +47,7 @@ else
 endif
 endif
 
-a1 a2 a3 a4 a5 b1 b2 b3:
+a1 a2 a3 a4 a5 b1 b2:
 	$(MAKE) test PROFILE=$@
 
 help:

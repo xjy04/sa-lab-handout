@@ -176,3 +176,5 @@
 - description: PKU symbolic execution course
   analysisClass: pku.SymbolicExecution
   id: pku-se
+  options:
+    task: b1

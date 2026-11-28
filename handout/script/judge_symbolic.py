@@ -36,16 +36,16 @@ def score(actual, expected, case, **kwargs):
 
 
 def domain(task):
-    return {"int_min": -3 if task == "b3" else -16,
-            "int_max": 3 if task == "b3" else 16,
+    return {"int_min": -10000 if task == "b1" else -3,
+            "int_max": 10000 if task == "b1" else 3,
             "array_max_length": 3, "element_min": -3, "element_max": 3}
 
 
 def validate_parameters(task, types):
-    if task not in {'b1','b2','b3'} or any(t not in {'int','int[]'} for t in types): raise ValueError('ERROR')
-    if task == "b3":
+    if task not in {'b1','b2'} or any(t not in {'int','int[]'} for t in types): raise ValueError('ERROR')
+    if task == "b2":
         if types.count("int[]") > 1 or types.count("int") > 1: raise ValueError('ERROR')
-    elif types.count("int") > 2 or "int[]" in types: raise ValueError('ERROR')
+    elif "int[]" in types: raise ValueError('ERROR')
 
 
 def parse_input(text, types, task):

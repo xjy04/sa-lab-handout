@@ -6,7 +6,7 @@
 python3 grader/grade_submission.py --submission handout --cases handout/tests --profile a1 --output results/a1
 ```
 
-A1～A4 和 B1～B3 的正式评测仅包含公开测试。A5 保留独立隐藏测试。
+A1～A4 和 B1～B2 的正式评测仅包含公开测试。A5 保留独立隐藏测试。
 
 评测脚本将 `handout/`、课程提供的 `grader/` 和根目录 `Dockerfile` 复制到临时目录，排除已有构建产物、缓存和测试答案。`--dockerfile` 可指定其他 Dockerfile。该文件的构建上下文包含 `handout/` 和 `grader/`，脚本在 `/workspace/handout/` 中运行。
 

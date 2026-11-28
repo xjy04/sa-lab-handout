@@ -9,11 +9,10 @@
 | [A3](docs/a3.md) | 过程内指针分析 | **(upd) 11.15** | 10 |
 | [A4](docs/a4.md) | 上下文敏感指针分析 | 11.15 | 10 |
 | [A5](docs/a5.md) | 符号分析与指针分析的组合 | 11.22 | 20(+5) |
-| [B1](docs/b1.md) | 单过程符号执行 | 11.29 | 20 |
-| [B2](docs/b2.md) | 函数调用与递归 | 12.6 | 20 |
-| [B3](docs/b3.md) | 数组符号执行 | (Optional) 12.20 | 5 |
+| [B1](docs/b1.md) | 符号执行 | **(upd) 12.6** | 40 |
+| [B2](docs/b2.md) | 数组符号执行 | (Optional) 12.20 | 5 |
 
-总分 105 分，最终分数将和 100 取 min。
+总分 110 分，最终分数将和 100 取 min。
 
 如果你计划使用 Tai-e 作为 Java 程序的静态程序分析框架，可以先阅读南京大学《软件分析》课程实验作业中关于 [Tai-e 框架配置](https://tai-e.pascal-lab.net/intro/setup.html) 的内容，然后阅读后续章节。如果你计划使用其他工具，可以直接跳转到 “构建与测试” 章节。
 
@@ -45,7 +44,6 @@ git pull --no-rebase origin main
 | CourseResult.java | Lab1 打印结果 |
 | TrivialSolver.java | 遍历 IR、识别标记并生成基础结果 |
 | SymbolicExecution.java | Lab2 分析入口 |
-| SymbolicInput.java | 从 Tai-e IR 读取 Lab2 入口、目标和输入范围 |
 | SmtExample.java | Java-SMT 模板展示 |
 
 ## 构建与测试

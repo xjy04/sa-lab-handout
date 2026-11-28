@@ -25,7 +25,7 @@ cp "$input" "$work/$package_dir/$name.java"
 cp -R "$root/benchmark" "$work/benchmark"
 cd "$work"
 case "$profile" in
-    b1|b2|b3)
+    b1|b2)
         set -- -a "pku-se=task:$profile" --input-classes "$entry";;
     *)
         set -- -a pku-course -m "$entry";;

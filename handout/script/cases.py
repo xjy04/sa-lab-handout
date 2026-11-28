@@ -11,7 +11,7 @@ import judge_analysis
 import judge_symbolic
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILES = ('a1','a2','a3','a4','a5','b1','b2','b3')
+PROFILES = ('a1','a2','a3','a4','a5','b1','b2')
 FORWARD_CASES = {'BranchPointer','BranchNegative','ResultSlots','MultiArray','BufferSnapshot'}
 
 

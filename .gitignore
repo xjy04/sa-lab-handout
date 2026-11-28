@@ -12,6 +12,4 @@ __pycache__/
 bin/
 .vscode/
 output/
-/handout/tests/b1/
 /handout/tests/b2/
-/handout/tests/b3/
