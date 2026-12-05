@@ -49,7 +49,7 @@ import pascal.taie.ir.exp.ArrayAccess;
 import pascal.taie.ir.exp.NullLiteral;
 import pascal.taie.ir.exp.FieldAccess;
 import pascal.taie.language.type.IntType;
-
+import pascal.taie.language.classes.ClassHierarchy;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.util.ArrayDeque;
@@ -91,6 +91,7 @@ public class HeapSE extends ProgramAnalysis<Void> {
 	// ---------- 结果----------
 	private final Map<Integer, List<BigInteger>> solutions = new HashMap<>();
 	private final Set<Integer> allIds = new TreeSet<>();
+	private final List<String> npeReports = new ArrayList<>();
 
 	// ---------- 循环结构缓存 ----------
 	private final Map<IR, LoopInfo> loopCache = new IdentityHashMap<>();
@@ -173,13 +174,21 @@ public class HeapSE extends ProgramAnalysis<Void> {
 			throw new IllegalStateException("entry class not found: " + className);
 		JMethod entry = findEntryMethod(entryClass);
 
+		//System.out.println("[ENTRY] " + entry);
 		try (SolverContext context = SolverContextFactory.createSolverContext(Solvers.Z3)) {
 			var fm = context.getFormulaManager();
 			imgr = fm.getIntegerFormulaManager();
 			bmgr = fm.getBooleanFormulaManager();
 			try (ProverEnvironment pe = context.newProverEnvironment(ProverOptions.GENERATE_MODELS)) {
 				prover = pe;
-				explore(entry);
+				//System.out.println("[EXPL] start");
+				try {
+					explore(entry);
+				//	System.out.println("[EXPL] done");
+				} catch (Throwable t) {
+				//	System.out.println("[EXPL] crashed:");
+					t.printStackTrace(System.out);
+				}
 			}
 		}
 
@@ -194,6 +203,10 @@ public class HeapSE extends ProgramAnalysis<Void> {
 			}
 		}
 		Files.write(World.get().getOptions().getOutputFile().toPath(), lines);
+		if (!npeReports.isEmpty()) {
+			System.out.println("=== NPE reoort ===");
+			npeReports.forEach(r -> System.out.println("  " + r));
+		}
 	}
 
 	private void collectReachIds() {
@@ -240,7 +253,9 @@ public class HeapSE extends ProgramAnalysis<Void> {
 
 		Deque<State> worklist = new ArrayDeque<>();
 		worklist.push(init);
+		//int steps = 0;
 		while (!worklist.isEmpty()) {
+			//if (++steps % 500 == 0) System.out.println("[LOOP] steps=" + steps + " worklist=" + worklist.size());
 			if (solutions.keySet().containsAll(allIds))
 				return;
 			step(worklist.pop(), worklist);
@@ -256,10 +271,29 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		return new IntValue(eval(e, env));
 	}
 
+	private RefValue deref(Var baseVar, Stmt at, State s, Frame f) {
+		RefValue raw = (RefValue) f.env.get(baseVar);
+		if (raw == null) { 
+			System.out.println("[WARN] unbound ref var, treated as null: " + at);
+            raw = new RefValue(Set.of(), true);
+		}
+		if (raw.mayNull()) {
+			List<BigInteger> sol = solve(s.pc); // 拿触发输入
+			String in = (sol == null) ? "?" : sol.toString();
+			if (raw.objs().isEmpty())
+                npeReports.add("[must-NPE] " + at + " | inputs: " + in);
+            else
+                npeReports.add("[may-NPE] " + at + " | inputs: " + in);
+		}
+		RefValue refined = raw.withoutNull();
+		return refined.objs().isEmpty() ? null : refined;
+	}
+
 	private void step(State s, Deque<State> worklist) {
+		
 		Frame f = s.stack.peek();
 		Stmt stmt = f.stmts.get(f.pc);
-
+        //System.out.println("[STEP] " + f.ir.getMethod().getName() + " | " + stmt);
 		if (stmt instanceof If iff) {
 			BooleanFormula cond = evalCondition(iff.getCondition(), f.env);
 			State t = s.copy();
@@ -304,10 +338,9 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		}
 		if (stmt instanceof LoadArray la) {
 			ArrayAccess aa = la.getRValue();
-			RefValue base = ((RefValue) f.env.get(aa.getBase())).withoutNull();
-			// TODO(W2): checker.onDeref(base, la, s) —— NPE 挂钩，下一步加
-			if (base.objs().isEmpty())
-				return; // 必然 NPE，路径截断
+			RefValue base = deref(aa.getBase(), la, s, f);
+			if (base == null)
+				return;
 			IntValue idx = new IntValue(eval(aa.getIndex(), f.env));
 			Type elemType = ((ArrayType) aa.getBase().getType()).elementType();
 			Value acc = null;
@@ -323,8 +356,8 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		}
 		if (stmt instanceof StoreArray sa) {
 			ArrayAccess aa = sa.getLValue();
-			RefValue base = ((RefValue) f.env.get(aa.getBase())).withoutNull();
-			if (base.objs().isEmpty())
+			RefValue base = deref(aa.getBase(), sa, s, f);
+			if (base == null)
 				return;
 			IntValue idx = new IntValue(eval(aa.getIndex(), f.env));
 			Value rhs = new IntValue(eval(sa.getRValue(), f.env)); // 现阶段只测 int[]
@@ -344,15 +377,9 @@ public class HeapSE extends ProgramAnalysis<Void> {
 				f.env.put(lf.getLValue(), s.heap.readStatic(sfa.getFieldRef().resolve()));
 			} else {
 				InstanceFieldAccess ifa = (InstanceFieldAccess) fa;
-				Value raw = f.env.get(ifa.getBase());
-				if (raw == null) {
-					System.out.println("[WARN] lf base unbound: " + lf);
+				RefValue base = deref(ifa.getBase(), lf, s, f);
+				if (base == null)
 					return;
-				}
-				RefValue base = ((RefValue) raw).withoutNull();
-				// TODO(W2): checker.onDeref(base, lf, s)
-				if (base.objs().isEmpty())
-					return; // 必然 NPE，路径截断
 				JField jf = ifa.getFieldRef().resolve();
 				Value acc = null;
 				for (Obj o : base.objs()) {
@@ -370,13 +397,8 @@ public class HeapSE extends ProgramAnalysis<Void> {
 				s.heap.writeStatic(sfa.getFieldRef().resolve(), valueOf(sf.getRValue(), f.env));
 			} else {
 				InstanceFieldAccess ifa = (InstanceFieldAccess) fa;
-				Value raw = f.env.get(ifa.getBase());
-				if (raw == null) {
-					System.out.println("[WARN] sf base unbound: " + sf);
-					return;
-				}
-				RefValue base = ((RefValue) raw).withoutNull();
-				if (base.objs().isEmpty())
+				RefValue base = deref(ifa.getBase(), sf, s, f);
+				if (base == null)
 					return;
 				JField jf = ifa.getFieldRef().resolve();
 				Value rhs = valueOf(sf.getRValue(), f.env);
@@ -391,8 +413,8 @@ public class HeapSE extends ProgramAnalysis<Void> {
 			if (def.getLValue() instanceof Var lhs && lhs.getType() instanceof IntType) {
 				f.env.put(lhs, new IntValue(eval(def.getRValue(), f.env))); // 恢复旧行为
 			} else if (def.getLValue() instanceof Var lhs && def.getRValue() instanceof NullLiteral) {
-                f.env.put(lhs, new RefValue(Set.of(), true)); 
-            } else {
+				f.env.put(lhs, new RefValue(Set.of(), true));
+			} else {
 				System.out.println("[WARN] unhandled DefinitionStmt: "
 						+ def.getClass().getSimpleName() + " | " + def);
 			}
@@ -451,6 +473,54 @@ public class HeapSE extends ProgramAnalysis<Void> {
 			worklist.push(s);
 	}
 
+	private void handleVirtual(Invoke invoke, State s, Frame f, Deque<State> worklist) {
+		InvokeInstanceExp exp = (InvokeInstanceExp) invoke.getInvokeExp();
+		Var baseVar = exp.getBase();
+
+		// 统一走 deref()：必然/可能 NPE 自动记录，返回 null 表示路径截断
+		RefValue recv = deref(baseVar, invoke, s, f);
+		if (recv == null)
+			return;
+
+		ClassHierarchy cha = World.get().getClassHierarchy();
+		boolean pushed = false;
+
+		for (Obj o : recv.objs()) {
+			if (!(o.type() instanceof ClassType ct))
+				continue; // 数组对象没有虚方法，跳过
+			JMethod callee = cha.dispatch(ct, exp.getMethodRef());
+			if (callee == null || callee.isAbstract() || callee.isNative())
+				continue;
+			if (!callee.getDeclaringClass().isApplication())
+				continue;
+
+			IR calleeIR = callee.getIR();
+			State ns = s.copy(); // 每个目标分叉一个 State
+			ns.stack.peek().pc++;  
+			Map<Var, Value> calleeEnv = new HashMap<>();
+			// 路径敏感的关键：this 精确绑定到这一个对象
+			calleeEnv.put(calleeIR.getThis(), new RefValue(Set.of(o), false));
+			List<Var> params = calleeIR.getParams();
+			List<Var> args = exp.getArgs();
+			for (int i = 0; i < params.size() && i < args.size(); i++) {
+				Value v = valueOf(args.get(i), f.env);
+				if (v != null)
+					calleeEnv.put(params.get(i), v);
+			}
+			ns.stack.push(new Frame(calleeIR, calleeEnv, invoke.getResult()));
+			worklist.push(ns); // Deque<State>：推新 State
+			pushed = true;
+		}
+
+		if (!pushed) {
+			// 所有目标都被过滤（如调进 JDK），按无副作用处理：返回值绑默认
+			Var lhs = invoke.getResult();
+			if (lhs != null)
+				f.env.put(lhs, s.heap.defaultOf(lhs.getType()));
+			fallThrough(s, f, invoke, worklist);
+		}
+	}
+
 	private void handleInvoke(State s, Frame f, Stmt stmt, Invoke invoke, Deque<State> worklist) {
 		InvokeExp exp = invoke.getInvokeExp();
 		String declClass = exp.getMethodRef().getDeclaringClass().getName();
@@ -471,6 +541,12 @@ public class HeapSE extends ProgramAnalysis<Void> {
 
 		if (s.stack.size() - 1 >= CALL_DEPTH)
 			return;
+
+		if (!invoke.isStatic() && !invoke.isSpecial()) {
+			handleVirtual(invoke, s, f, worklist);
+			return;
+		}
+
 		JMethod callee = exp.getMethodRef().resolve();
 		if (callee == null || callee.isAbstract() || callee.isNative() || !callee.getDeclaringClass().isApplication()) {
 			fallThrough(s, f, stmt, worklist);

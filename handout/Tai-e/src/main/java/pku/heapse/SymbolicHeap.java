@@ -74,7 +74,7 @@ public class SymbolicHeap {
 
     // ---------- 出厂默认值：int→0，引用→必为 null ----------
 
-    private Value defaultOf(Type t) {
+    Value defaultOf(Type t) {
         if (t instanceof IntType) return new IntValue(imgr.makeNumber(0));
         return new RefValue(java.util.Set.of(), true);
     }
