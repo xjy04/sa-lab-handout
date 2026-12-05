@@ -174,19 +174,19 @@ public class HeapSE extends ProgramAnalysis<Void> {
 			throw new IllegalStateException("entry class not found: " + className);
 		JMethod entry = findEntryMethod(entryClass);
 
-		//System.out.println("[ENTRY] " + entry);
+		// System.out.println("[ENTRY] " + entry);
 		try (SolverContext context = SolverContextFactory.createSolverContext(Solvers.Z3)) {
 			var fm = context.getFormulaManager();
 			imgr = fm.getIntegerFormulaManager();
 			bmgr = fm.getBooleanFormulaManager();
 			try (ProverEnvironment pe = context.newProverEnvironment(ProverOptions.GENERATE_MODELS)) {
 				prover = pe;
-				//System.out.println("[EXPL] start");
+				// System.out.println("[EXPL] start");
 				try {
 					explore(entry);
-				//	System.out.println("[EXPL] done");
+					// System.out.println("[EXPL] done");
 				} catch (Throwable t) {
-				//	System.out.println("[EXPL] crashed:");
+					// System.out.println("[EXPL] crashed:");
 					t.printStackTrace(System.out);
 				}
 			}
@@ -253,9 +253,10 @@ public class HeapSE extends ProgramAnalysis<Void> {
 
 		Deque<State> worklist = new ArrayDeque<>();
 		worklist.push(init);
-		//int steps = 0;
+		// int steps = 0;
 		while (!worklist.isEmpty()) {
-			//if (++steps % 500 == 0) System.out.println("[LOOP] steps=" + steps + " worklist=" + worklist.size());
+			// if (++steps % 500 == 0) System.out.println("[LOOP] steps=" + steps + "
+			// worklist=" + worklist.size());
 			if (solutions.keySet().containsAll(allIds))
 				return;
 			step(worklist.pop(), worklist);
@@ -273,33 +274,65 @@ public class HeapSE extends ProgramAnalysis<Void> {
 
 	private RefValue deref(Var baseVar, Stmt at, State s, Frame f) {
 		RefValue raw = (RefValue) f.env.get(baseVar);
-		if (raw == null) { 
+		if (raw == null) {
 			System.out.println("[WARN] unbound ref var, treated as null: " + at);
-            raw = new RefValue(Set.of(), true);
+			raw = new RefValue(Set.of(), true);
 		}
 		if (raw.mayNull()) {
 			List<BigInteger> sol = solve(s.pc); // 拿触发输入
 			String in = (sol == null) ? "?" : sol.toString();
 			if (raw.objs().isEmpty())
-                npeReports.add("[must-NPE] " + at + " | inputs: " + in);
-            else
-                npeReports.add("[may-NPE] " + at + " | inputs: " + in);
+				npeReports.add("[must-NPE] " + at + " | inputs: " + in);
+			else
+				npeReports.add("[may-NPE] " + at + " | inputs: " + in);
 		}
 		RefValue refined = raw.withoutNull();
 		return refined.objs().isEmpty() ? null : refined;
 	}
-
+    private RefValue refOf(Exp e, Map<Var, Value> env) {
+		if (e instanceof Var v) return (RefValue) env.getOrDefault(v, new RefValue(Set.of(), true));
+        return new RefValue(Set.of(), true);
+	}
 	private void step(State s, Deque<State> worklist) {
-		
+
 		Frame f = s.stack.peek();
 		Stmt stmt = f.stmts.get(f.pc);
-        //System.out.println("[STEP] " + f.ir.getMethod().getName() + " | " + stmt);
+		// System.out.println("[STEP] " + f.ir.getMethod().getName() + " | " + stmt);
 		if (stmt instanceof If iff) {
+			ConditionExp ce = iff.getCondition();
+			Stmt target = iff.getTarget();
+			Stmt fall = f.stmts.get(f.pc + 1);
+			if (!(ce.getOperand1().getType() instanceof IntType)
+					&& (ce.getOperator() == ConditionExp.Op.EQ || ce.getOperator() == ConditionExp.Op.NE)) {
+				boolean iseq = (ce.getOperator() == ConditionExp.Op.EQ);
+				Var v1 = ce.getOperand1(), v2 = ce.getOperand2();
+				RefValue ra = refOf(v1, f.env);
+				RefValue rb = refOf(v2, f.env);
+				Set<Obj> inter = new HashSet<>(ra.objs());
+				Boolean v = null;
+				inter.retainAll(rb.objs());
+				boolean nullOverlap = ra.mayNull() && rb.mayNull();
+                if (inter.isEmpty() && !nullOverlap) v = Boolean.FALSE;
+                boolean bothSingletonSame = ra.objs().size() == 1 && rb.objs().size() == 1 && inter.size() == 1 && !ra.mayNull() && !rb.mayNull();
+                boolean bothNullOnly = ra.objs().isEmpty() && rb.objs().isEmpty() && nullOverlap;
+                if (bothSingletonSame || bothNullOnly) v = Boolean.TRUE;
+				if (v != null) {
+					branchTo(s, f, stmt, ((v == Boolean.TRUE) == iseq) ? target : fall, bmgr.makeTrue(), worklist);
+					return;
+				}
+				RefValue refined = new RefValue(inter, ra.mayNull() && rb.mayNull());
+				State t = s.copy();
+				Frame ef = t.stack.peek();
+				ef.env.put(v1, refined);
+				ef.env.put(v2, refined);
+				branchTo(t, ef, iff, iseq ? target : fall, bmgr.makeTrue(), worklist);
+				branchTo(s, f, iff, iseq ? fall : target, bmgr.makeTrue(), worklist);
+				return;
+			}
 			BooleanFormula cond = evalCondition(iff.getCondition(), f.env);
 			State t = s.copy();
-			branchTo(t, t.stack.peek(), stmt, iff.getTarget(), cond, worklist);
-			if (f.pc + 1 < f.stmts.size())
-				branchTo(s, f, stmt, f.stmts.get(f.pc + 1), bmgr.not(cond), worklist);
+			branchTo(t, t.stack.peek(), stmt, target, cond, worklist);
+			branchTo(s, f, stmt, fall, bmgr.not(cond), worklist);
 			return;
 		}
 		if (stmt instanceof Goto g) {
@@ -496,7 +529,7 @@ public class HeapSE extends ProgramAnalysis<Void> {
 
 			IR calleeIR = callee.getIR();
 			State ns = s.copy(); // 每个目标分叉一个 State
-			ns.stack.peek().pc++;  
+			ns.stack.peek().pc++;
 			Map<Var, Value> calleeEnv = new HashMap<>();
 			// 路径敏感的关键：this 精确绑定到这一个对象
 			calleeEnv.put(calleeIR.getThis(), new RefValue(Set.of(o), false));
