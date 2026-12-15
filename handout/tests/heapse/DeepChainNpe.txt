@@ -1,0 +1,26 @@
+package heapse;
+
+import benchmark.internal.Benchmark;
+
+public class DeepChainNpe {
+    static class Box { int v; }
+
+    static Box make1(int k) { return new Box(); }
+    static Box make2(int k) { return make1(k); }
+    static Box make3(int k) { return make2(k); }
+    static Box make4(int k) { return make3(k); }
+    static Box make5(int k) { return make4(k); }
+    static Box make6(int k) { return make5(k); }
+
+    public static int DeepChainNpe(int x) {
+        Box b = make6(x);          // 深度 6 > CALL_DEPTH(4)：SE 拿不到对象
+        int r = b.v;               // 无 PTA：must-NPE 误报+截断；有 PTA：恢复对象，may-NPE 继续
+        if (r == 0) {
+            Benchmark.reach(1);    // 有 PTA 时可达（未写字段默认 0）
+        }
+        if (r == 1) {
+            Benchmark.reach(2);    // 永不可达：防提早退出的保险丝
+        }
+        return r;
+    }
+}

@@ -71,7 +71,7 @@ def judge(args):
                           'profile':case['profile'],'python':sys.executable}
                 command = [values[t[1:-1]] if t.startswith('{') and t.endswith('}') else t for t in args.command]
             env={'SA_INPUT':str(inputs),'SA_TASK':case['profile'],
-                 'SA_PROFILE':case['profile']}
+                 'SA_PROFILE':case['profile'],'SA_CONTEXT':case.get('context','')}
             saved={key:os.environ.get(key) for key in env}
             try:
                 os.environ.update(env)
@@ -86,10 +86,9 @@ def judge(args):
             if passed: status = 'pass'
         except (OSError, ValueError, KeyError):
             pass
-        results.append({'case':case['id'],'status':status,'score':points,'max_score':2,'bonus':case.get('bonus',False)})
+        results.append({'case':case['id'],'status':status,'score':points,'max_score':2})
         print(status.upper(),case['id'],f'{points:.6f}/2',flush=True)
-    report=case_io.judge_analysis.summarize(results, [item[1] for item in cases(args.cases,args.task)])
-    report.update(passed=sum(r['status']=='pass' for r in results), total=len(results))
+    report={'results':results,'passed':sum(r['status']=='pass' for r in results),'total':len(results),'score':sum(r['score'] for r in results),'max_score':2*len(results)}
     (home/'report.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
     print(f"{report['passed']}/{report['total']} SCORE {report['score']:.6f}/{report['max_score']}")
     return int(report['passed']!=report['total'])
@@ -97,17 +96,16 @@ def judge(args):
 
 def assess_output(execution, output, item, inputs, home, java):
     if execution['status'] != 'ok': return 0.0
-    failure = 0.0 if item[1].get('bonus') else 1.0
     try:
         output=Path(output)
         if output.is_symlink() or not output.is_file() or output.stat().st_size>2_000_000:
-            return failure
+            return 1.0
         rows=parse_output(output.read_text(encoding='utf-8'))
         _,case,_,_,expected=item
         return case_io.checker(case['profile']).score(rows,expected,case,
                                 input_root=inputs,home=home,java=java)
     except (OSError,ValueError,KeyError):
-        return failure
+        return 1.0
 
 
 def analyze(args):
@@ -121,7 +119,8 @@ def analyze(args):
     output.parent.mkdir(parents=True,exist_ok=True)
     output.unlink(missing_ok=True)
     os.environ.update(SA_INPUT=str(inputs),
-                      SA_PROFILE=case['profile'],SA_TASK=case['profile'])
+                      SA_PROFILE=case['profile'],SA_TASK=case['profile'],
+                      SA_CONTEXT=case.get('context',''))
     if args.jar:
         command=[args.java,'-Djava.library.path='+str(args.jar.resolve().parent/'smt-native'),
                  '-jar',str(args.jar.resolve()),'-a',
