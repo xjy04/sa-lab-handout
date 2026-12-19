@@ -66,9 +66,13 @@ import java.util.stream.Collectors;
 
 import javax.management.RuntimeErrorException;
 
-import pku.heapse.SymbolicHeap.AStore;
 import pku.InterPointerAnalysis;
 import pku.CourseResult;
+
+import pascal.taie.ir.exp.ArrayLengthExp;
+import org.sosy_lab.java_smt.api.ArrayFormula;
+import org.sosy_lab.java_smt.api.FormulaType;
+import org.sosy_lab.java_smt.api.ArrayFormulaManager;
 
 public class HeapSE extends ProgramAnalysis<Void> {
 	public static final String ID = "pku-se";
@@ -77,6 +81,7 @@ public class HeapSE extends ProgramAnalysis<Void> {
 	private static final int CALL_DEPTH = 4;
 	private static final long INPUT_MIN = -10000;
 	private static final long INPUT_MAX = 10000;
+	private int arrSerial = 0;
 
 	public HeapSE(AnalysisConfig config) {
 		super(config);
@@ -84,11 +89,20 @@ public class HeapSE extends ProgramAnalysis<Void> {
 
 	private PtaOracle ptaOracle;
 	private int DRN = 0;
-	private static final boolean PTA_DEPTH_RECOVERY = true; // 评测关，实验开
+	private static final boolean PTA_DEPTH_RECOVERY =!"false".equals(System.getenv("PTA_DEPTH_RECOVERY"));
+    private static final boolean CHA_DISPATCH = "true".equals(System.getenv("SE_CHA_DISPATCH"));
+	private static final boolean FULL_EXPLORATION = "true".equals(System.getenv("SE_FULL_EXPLORATION"));
 	// ---------- 求解器 ----------
 	private IntegerFormulaManager imgr;
 	private BooleanFormulaManager bmgr;
 	private ProverEnvironment prover;
+	private ArrayFormulaManager amgr;
+	private int nParams = 0;
+	private final List<Boolean> paramIsInt = new ArrayList<>();
+	private final List<IntegerFormula> inputLens = new ArrayList<>();
+	private final List<ArrayFormula<IntegerFormula, IntegerFormula>> inputArrs = new ArrayList<>();
+	private final Map<Integer, String> witnessStr = new HashMap<>();
+	private static final int ARRAY_MAX_LEN = 20;
 
 	// ---------- 入口符号 ----------
 	private final List<IntegerFormula> alphas = new ArrayList<>();
@@ -148,6 +162,7 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		List<BooleanFormula> pc = new ArrayList<>();
 		Map<Stmt, Integer> loopCnt = new HashMap<>();
 		SymbolicHeap heap;
+		final Set<Integer> reached = new HashSet<>();
 
 		State copy() {
 			State t = new State();
@@ -156,6 +171,7 @@ public class HeapSE extends ProgramAnalysis<Void> {
 			t.pc = new ArrayList<>(this.pc);
 			t.loopCnt = new HashMap<>(this.loopCnt);
 			t.heap = this.heap.copy();
+			t.reached.addAll(this.reached);
 			return t;
 		}
 	}
@@ -181,13 +197,14 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		InterPointerAnalysis pta = new InterPointerAnalysis(new CourseResult());
 		pta.setEntry(entry);
 		pta.solve();
-		//System.out.println("[PTA] solve done, newIds=" + pta.getNewIds().size());
+		// System.out.println("[PTA] solve done, newIds=" + pta.getNewIds().size());
 		ptaOracle = new PtaOracle(pta);
 		// System.out.println("[ENTRY] " + entry);
 		try (SolverContext context = SolverContextFactory.createSolverContext(Solvers.Z3)) {
 			var fm = context.getFormulaManager();
 			imgr = fm.getIntegerFormulaManager();
 			bmgr = fm.getBooleanFormulaManager();
+			amgr = fm.getArrayFormulaManager();
 			try (ProverEnvironment pe = context.newProverEnvironment(ProverOptions.GENERATE_MODELS)) {
 				prover = pe;
 				// System.out.println("[EXPL] start");
@@ -203,13 +220,8 @@ public class HeapSE extends ProgramAnalysis<Void> {
 
 		List<String> lines = new ArrayList<>();
 		for (Integer id : allIds) {
-			List<BigInteger> sol = solutions.get(id);
-			if (sol == null) {
-				lines.add(id + ": unreachable");
-			} else {
-				lines.add(id + ": " + sol.stream()
-						.map(BigInteger::toString).collect(Collectors.joining(" ")));
-			}
+			String w = witnessStr.get(id);
+			lines.add(w == null ? id + ": unreachable" : id + ": " + w);
 		}
 		Files.write(World.get().getOptions().getOutputFile().toPath(), lines);
 		if (!npeReports.isEmpty()) {
@@ -251,12 +263,35 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		State init = new State();
 		init.heap = new SymbolicHeap(imgr);
 		List<Var> params = entryIR.getParams();
+		nParams = params.size();
 		for (int i = 0; i < params.size(); i++) {
-			IntegerFormula a = imgr.makeVariable("alpha_" + i);
-			alphas.add(a);
-			env0.put(params.get(i), new IntValue(a));
-			init.pc.add(imgr.greaterOrEquals(a, imgr.makeNumber(INPUT_MIN)));
-			init.pc.add(imgr.lessOrEquals(a, imgr.makeNumber(INPUT_MAX)));
+			Var p = params.get(i);
+			if (p.getType() instanceof ArrayType) {
+				paramIsInt.add(false);
+				IntegerFormula len = imgr.makeVariable("input_len_" + i);
+				ArrayFormula<IntegerFormula, IntegerFormula> arr = amgr.makeArray("input_arr_" + i,
+						FormulaType.IntegerType, FormulaType.IntegerType);
+				init.pc.add(imgr.greaterOrEquals(len, imgr.makeNumber(0)));
+				init.pc.add(imgr.lessOrEquals(len, imgr.makeNumber(ARRAY_MAX_LEN)));
+				for (int j = 0; j < ARRAY_MAX_LEN; j++) {
+					IntegerFormula elem = amgr.select(arr, imgr.makeNumber(j));
+					init.pc.add(imgr.greaterOrEquals(elem, imgr.makeNumber(INPUT_MIN)));
+					init.pc.add(imgr.lessOrEquals(elem, imgr.makeNumber(INPUT_MAX)));
+				}
+				Obj o = new Obj(null, p.getType(), arrSerial++);
+				init.heap.setArrayLen(o, new IntValue(len));
+				init.heap.setArray(o, arr);
+				env0.put(p, new RefValue(Set.of(o), false));
+				inputLens.add(len);
+				inputArrs.add(arr);
+			} else {
+				paramIsInt.add(true);
+				IntegerFormula a = imgr.makeVariable("alpha_" + i);
+				alphas.add(a);
+				env0.put(p, new IntValue(a));
+				init.pc.add(imgr.greaterOrEquals(a, imgr.makeNumber(INPUT_MIN)));
+				init.pc.add(imgr.lessOrEquals(a, imgr.makeNumber(INPUT_MAX)));
+			}
 		}
 		init.stack.push(new Frame(entryIR, env0, null));
 
@@ -266,7 +301,7 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		while (!worklist.isEmpty()) {
 			// if (++steps % 500 == 0) System.out.println("[LOOP] steps=" + steps + "
 			// worklist=" + worklist.size());
-			if (solutions.keySet().containsAll(allIds))
+			if (!FULL_EXPLORATION && witnessStr.keySet().containsAll(allIds))
 				return;
 			step(worklist.pop(), worklist);
 		}
@@ -282,12 +317,14 @@ public class HeapSE extends ProgramAnalysis<Void> {
 	}
 
 	private RefValue deref(Var baseVar, Stmt at, State s, Frame f) {
+		
 		RefValue raw = (RefValue) f.env.get(baseVar);
+
 		if (raw == null) {
 			System.out.println("[WARN] unbound ref var, treated as null: " + at);
-			raw = new RefValue(Set.of(), true);
+			raw = new RefValue(Set.of(), true,true);
 		}
-		if (raw.objs().isEmpty() && raw.mayNull() && ptaOracle != null) {
+		if (raw.objs().isEmpty() && raw.mayNull() && raw.unknown() && ptaOracle != null) {
 			Set<Obj> recovered = ptaOracle.lookup(baseVar);
 			if (!recovered.isEmpty())
 				raw = new RefValue(recovered, true);
@@ -306,8 +343,14 @@ public class HeapSE extends ProgramAnalysis<Void> {
 
 	private RefValue refOf(Exp e, Map<Var, Value> env) {
 		if (e instanceof Var v)
-			return (RefValue) env.getOrDefault(v, new RefValue(Set.of(), true));
-		return new RefValue(Set.of(), true);
+			return (RefValue) env.getOrDefault(v, new RefValue(Set.of(), true,true));
+		return new RefValue(Set.of(), true, true);
+	}
+
+	private boolean assumeInBounds(State s, IntValue idx, IntValue len) {
+		s.pc.add(imgr.greaterOrEquals(idx.formula(), imgr.makeNumber(0)));
+		s.pc.add(imgr.lessThan(idx.formula(), len.formula()));
+		return feasible(s.pc);
 	}
 
 	private void step(State s, Deque<State> worklist) {
@@ -365,8 +408,15 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		}
 		if (stmt instanceof Return ret) {
 			Frame done = s.stack.pop();
-			if (s.stack.isEmpty())
+			if (s.stack.isEmpty()) {
+				if (!s.reached.isEmpty()) {
+					String w = solveWitness(s.pc);
+					if (w != null)
+						for (int id : s.reached)
+							witnessStr.putIfAbsent(id, w);
+				}
 				return;
+			}
 			if (ret.getValue() != null && done.retVar != null) {
 				Value v = valueOf(ret.getValue(), done.env); // 原样传递，RefValue 不再被毁
 				if (v == null && ret.getValue().getType() instanceof IntType) {
@@ -385,9 +435,15 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		}
 		if (stmt instanceof New n) {
 			NewExp rhs = n.getRValue();
-			Obj o = new Obj(n, rhs.getType());
+			Obj o = new Obj(n, rhs.getType(), arrSerial++);
 			if (rhs instanceof NewArray na) {
-				s.heap.setArrayLen(o, new IntValue(eval(na.getLength(), f.env)));
+				IntValue lv = new IntValue(eval(na.getLength(), f.env));
+				s.pc.add(imgr.greaterOrEquals(lv.formula(), imgr.makeNumber(0)));
+				if (!feasible(s.pc))
+					return;
+				s.heap.setArrayLen(o, lv);
+				s.heap.setArray(o, amgr.makeArray(FormulaType.IntegerType,
+						FormulaType.IntegerType, imgr.makeNumber(0)));
 			} else if (rhs instanceof NewMultiArray) {
 				System.out.println("[WARN] newmultiarray not supported: " + n);
 			}
@@ -402,12 +458,16 @@ public class HeapSE extends ProgramAnalysis<Void> {
 			if (base == null)
 				return;
 			IntValue idx = new IntValue(eval(aa.getIndex(), f.env));
-			Type elemType = ((ArrayType) aa.getBase().getType()).elementType();
+			for (Obj o : base.objs()) {
+				IntValue len = s.heap.getArrayLen(o);
+				if (len != null && !assumeInBounds(s, idx, len))
+					return;
+			}
 			Value acc = null;
 			for (Obj o : base.objs()) {
-				Value v = s.heap.readArray(o, idx, elemType,
-						(a, b) -> mustEqual(s, a, b),
-						(a, b) -> mustDiffer(s, a, b));
+				ArrayFormula<IntegerFormula, IntegerFormula> arr = s.heap.getArray(o);
+				Value v = (arr != null) ? new IntValue(amgr.select(arr, idx.formula()))
+						: s.heap.defaultOf(((ArrayType) aa.getBase().getType()).elementType());
 				acc = (acc == null) ? v : Values.join(acc, v, imgr);
 			}
 			f.env.put(la.getLValue(), acc);
@@ -420,9 +480,17 @@ public class HeapSE extends ProgramAnalysis<Void> {
 			if (base == null)
 				return;
 			IntValue idx = new IntValue(eval(aa.getIndex(), f.env));
-			Value rhs = new IntValue(eval(sa.getRValue(), f.env)); // 现阶段只测 int[]
-			for (Obj o : base.objs())
-				s.heap.appendStore(o, new AStore(idx, rhs));
+			IntValue rhs = new IntValue(eval(sa.getRValue(), f.env));
+			for (Obj o : base.objs()) {
+				IntValue len = s.heap.getArrayLen(o);
+				if (len != null && !assumeInBounds(s, idx, len))
+					return;
+			}
+			for (Obj o : base.objs()) {
+				ArrayFormula<IntegerFormula, IntegerFormula> arr = s.heap.getArray(o);
+				if (arr != null)
+					s.heap.setArray(o, amgr.store(arr, idx.formula(), rhs.formula()));
+			}
 			fallThrough(s, f, stmt, worklist);
 			return;
 		}
@@ -470,6 +538,20 @@ public class HeapSE extends ProgramAnalysis<Void> {
 			return;
 		}
 		if (stmt instanceof DefinitionStmt<?, ?> def) {
+			if (def.getRValue() instanceof ArrayLengthExp ale) {
+				RefValue base = deref(ale.getBase(), def, s, f);
+				if (base == null)
+					return;
+				Value acc = null;
+				for (Obj o : base.objs()) {
+					IntValue len = s.heap.getArrayLen(o);
+					Value v = (len != null) ? len : s.heap.defaultOf(IntType.INT);
+					acc = (acc == null) ? v : Values.join(acc, v, imgr);
+				}
+				f.env.put((Var) def.getLValue(), acc);
+				fallThrough(s, f, def, worklist);
+				return;
+			}
 			if (def.getLValue() instanceof Var lhs && lhs.getType() instanceof IntType) {
 				f.env.put(lhs, new IntValue(eval(def.getRValue(), f.env))); // 恢复旧行为
 			} else if (def.getLValue() instanceof Var lhs && def.getRValue() instanceof NullLiteral) {
@@ -545,39 +627,59 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		ClassHierarchy cha = World.get().getClassHierarchy();
 		boolean pushed = false;
 
-		for (Obj o : recv.objs()) {
-			if (!(o.type() instanceof ClassType ct))
-				continue; // 数组对象没有虚方法，跳过
-			JMethod callee = cha.dispatch(ct, exp.getMethodRef());
-			if (callee == null || callee.isAbstract() || callee.isNative())
-				continue;
-			if (!callee.getDeclaringClass().isApplication())
-				continue;
+		// dispatch 目标表：(目标类型, this 绑定)
+		// 正常模式：逐对象 dispatch，this 精确绑定单个 Obj（路径敏感的关键）
+		// CHA 对照模式：枚举声明类型的全部已加载具体子类，this 不收窄
+		List<ClassType> targets = new ArrayList<>();
+		List<RefValue> thisBinds = new ArrayList<>();
+		if (CHA_DISPATCH) {
+				if (baseVar.getType() instanceof ClassType decl && decl.getJClass() != null) {
+						for (JClass sub : cha.getAllSubclassesOf(decl.getJClass())) {
+								if (sub.isInterface() || sub.isAbstract())
+										continue;
+								targets.add(sub.getType());
+								thisBinds.add(recv); // 不收窄，callee 看到全部可能对象
+						}
+				}
+		} else {
+				for (Obj o : recv.objs()) {
+						if (o.type() instanceof ClassType ct) {
+								targets.add(ct);
+								thisBinds.add(new RefValue(Set.of(o), false));
+						}
+				}
+		}
 
-			IR calleeIR = callee.getIR();
-			State ns = s.copy(); // 每个目标分叉一个 State
-			ns.stack.peek().pc++;
-			Map<Var, Value> calleeEnv = new HashMap<>();
-			// 路径敏感的关键：this 精确绑定到这一个对象
-			calleeEnv.put(calleeIR.getThis(), new RefValue(Set.of(o), false));
-			List<Var> params = calleeIR.getParams();
-			List<Var> args = exp.getArgs();
-			for (int i = 0; i < params.size() && i < args.size(); i++) {
-				Value v = valueOf(args.get(i), f.env);
-				if (v != null)
-					calleeEnv.put(params.get(i), v);
-			}
-			ns.stack.push(new Frame(calleeIR, calleeEnv, invoke.getResult()));
-			worklist.push(ns); // Deque<State>：推新 State
-			pushed = true;
+		for (int i = 0; i < targets.size(); i++) {
+				JMethod callee = cha.dispatch(targets.get(i), exp.getMethodRef());
+				if (callee == null || callee.isAbstract() || callee.isNative())
+						continue;
+				if (!callee.getDeclaringClass().isApplication())
+						continue;
+
+				IR calleeIR = callee.getIR();
+				State ns = s.copy(); // 每个目标分叉一个 State
+				ns.stack.peek().pc++;
+				Map<Var, Value> calleeEnv = new HashMap<>();
+				calleeEnv.put(calleeIR.getThis(), thisBinds.get(i));
+				List<Var> params = calleeIR.getParams();
+				List<Var> args = exp.getArgs();
+				for (int j = 0; j < params.size() && j < args.size(); j++) {
+						Value v = valueOf(args.get(j), f.env);
+						if (v != null)
+								calleeEnv.put(params.get(j), v);
+				}
+				ns.stack.push(new Frame(calleeIR, calleeEnv, invoke.getResult()));
+				worklist.push(ns);
+				pushed = true;
 		}
 
 		if (!pushed) {
-			// 所有目标都被过滤（如调进 JDK），按无副作用处理：返回值绑默认
-			Var lhs = invoke.getResult();
-			if (lhs != null)
-				f.env.put(lhs, s.heap.defaultOf(lhs.getType()));
-			fallThrough(s, f, invoke, worklist);
+				// 所有目标都被过滤（如调进 JDK），按无副作用处理：返回值绑默认
+				Var lhs = invoke.getResult();
+				if (lhs != null)
+						f.env.put(lhs, s.heap.defaultOf(lhs.getType()));
+				fallThrough(s, f, invoke, worklist);
 		}
 	}
 
@@ -589,11 +691,7 @@ public class HeapSE extends ProgramAnalysis<Void> {
 		if (declClass.equals("benchmark.internal.Benchmark")) {
 			if (mName.equals("reach")) {
 				int id = ((IntLiteral) exp.getArg(0).getConstValue()).getValue();
-				if (!solutions.containsKey(id)) {
-					List<BigInteger> sol = solve(s.pc);
-					if (sol != null)
-						solutions.put(id, sol);
-				}
+				s.reached.add(id);
 			}
 			fallThrough(s, f, stmt, worklist);
 			return;
@@ -614,7 +712,8 @@ public class HeapSE extends ProgramAnalysis<Void> {
 									if (fld.isStatic())
 										continue;
 									if (fld.getType() instanceof IntType) {
-										s.heap.writeField(o, fld, new IntValue(imgr.makeVariable("ptafld_" + (DRN++))), false);
+										s.heap.writeField(o, fld, new IntValue(imgr.makeVariable("ptafld_" + (DRN++))),
+												false);
 									}
 									// 引用字段先不填，读出时走 unbound/may-null 逻辑
 								}
@@ -825,6 +924,39 @@ public class HeapSE extends ProgramAnalysis<Void> {
 					for (IntegerFormula a : alphas)
 						input.add(model.evaluate(a));
 					return input;
+				}
+			} finally {
+				prover.pop();
+			}
+		} catch (Exception e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	private String solveWitness(List<BooleanFormula> pc) {
+		try {
+			prover.push();
+			try {
+				for (BooleanFormula c : pc)
+					prover.addConstraint(c);
+				if (prover.isUnsat())
+					return null;
+				try (Model model = prover.getModel()) {
+					List<String> parts = new ArrayList<>();
+					int ai = 0, arri = 0;
+					for (int i = 0; i < nParams; i++) {
+						if (paramIsInt.get(i)) {
+							parts.add(model.evaluate(alphas.get(ai++)).toString());
+						} else {
+							int len = model.evaluate(inputLens.get(arri)).intValue();
+							var arr = inputArrs.get(arri++);
+							List<BigInteger> elems = new ArrayList<>(len);
+							for (int j = 0; j < len; j++)
+								elems.add(model.evaluate(amgr.select(arr, imgr.makeNumber(j))));
+							parts.add(elems.toString());
+						}
+					}
+					return String.join(" ", parts);
 				}
 			} finally {
 				prover.pop();

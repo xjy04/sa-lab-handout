@@ -28,7 +28,7 @@ public class VirtualDeep {
     static Shape make5(int x) { return make4(x); }
     static Shape make6(int x) { return make5(x); }
 
-    static Shape unused() { return new Square(); }        // Square 进 World，但流不到 make 链
+    static Shape unused() { return new Square(); }        
 
     public static void VirtualDeep(int x) {
         Shape s = make6(x);

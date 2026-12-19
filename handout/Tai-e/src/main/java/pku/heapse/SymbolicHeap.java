@@ -1,32 +1,30 @@
 package pku.heapse;
 
+import org.sosy_lab.java_smt.api.ArrayFormula;
+import org.sosy_lab.java_smt.api.NumeralFormula.IntegerFormula;
 import org.sosy_lab.java_smt.api.IntegerFormulaManager;
-import pascal.taie.language.classes.JField;      // ← 以你 A4 代码的 import 为准
+import pascal.taie.language.classes.JField;
 import pascal.taie.language.type.IntType;
 import pascal.taie.language.type.Type;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.function.BiPredicate;
 
 public class SymbolicHeap {
 
     public record FieldLoc(Obj base, JField field) { }
-    public record AStore(IntValue index, Value value) { }
 
     private final IntegerFormulaManager imgr;
     private final Map<FieldLoc, Value> fields = new HashMap<>();
     private final Map<JField, Value> statics = new HashMap<>();
-    private final Map<Obj, List<AStore>> arrayStores = new HashMap<>();
+    private final Map<Obj, ArrayFormula<IntegerFormula, IntegerFormula>> arrays = new HashMap<>();
     private final Map<Obj, IntValue> arrayLen = new HashMap<>();
 
     public SymbolicHeap(IntegerFormulaManager imgr) {
         this.imgr = imgr;
     }
 
-    // ---------- 字段 ----------
+    // ---------- 字段（不变） ----------
 
     public Value readField(Obj o, JField jf) {
         return fields.getOrDefault(new FieldLoc(o, jf), defaultOf(jf.getType()));
@@ -43,49 +41,37 @@ public class SymbolicHeap {
     }
 
     public void writeStatic(JField jf, Value v) {
-        statics.merge(jf, v, (a, b) -> Values.join(a, b, imgr));   // 静态域一律弱更新
+        statics.put(jf, v);
     }
 
-    // ---------- 数组（store list） ----------
+    // ---------- 数组（SMT ArrayFormula + 独立长度公式） ----------
+
+    public void setArray(Obj arr, ArrayFormula<IntegerFormula, IntegerFormula> a) {
+        arrays.put(arr, a);
+    }
+
+    public ArrayFormula<IntegerFormula, IntegerFormula> getArray(Obj arr) {
+        return arrays.get(arr);
+    }
 
     public void setArrayLen(Obj arr, IntValue len) {
         arrayLen.put(arr, len);
     }
 
-    public void appendStore(Obj arr, AStore store) {
-        arrayStores.computeIfAbsent(arr, k -> new ArrayList<>()).add(store);
+    public IntValue getArrayLen(Obj arr) {
+        return arrayLen.get(arr);
     }
-
-    public Value readArray(Obj arr, IntValue idx, Type elemType,
-                           BiPredicate<IntValue, IntValue> mustEqual,
-                           BiPredicate<IntValue, IntValue> mustDiffer) {
-        Value acc = null;
-        List<AStore> stores = arrayStores.getOrDefault(arr, List.of());
-        for (int k = stores.size() - 1; k >= 0; k--) {          // 从新到旧
-            AStore st = stores.get(k);
-            if (mustDiffer.test(idx, st.index())) continue;
-            if (mustEqual.test(idx, st.index()))
-                return acc == null ? st.value() : Values.join(acc, st.value(), imgr);
-            acc = acc == null ? st.value() : Values.join(acc, st.value(), imgr);
-        }
-        Value def = defaultOf(elemType);
-        return acc == null ? def : Values.join(acc, def, imgr);
-    }
-
-    // ---------- 出厂默认值：int→0，引用→必为 null ----------
 
     Value defaultOf(Type t) {
         if (t instanceof IntType) return new IntValue(imgr.makeNumber(0));
-        return new RefValue(java.util.Set.of(), true);
+        return new RefValue(java.util.Set.of(), true, true);
     }
-
-    // ---------- fork 时复制（store list 必须逐对象深拷贝 list） ----------
 
     public SymbolicHeap copy() {
         SymbolicHeap h = new SymbolicHeap(imgr);
         h.fields.putAll(fields);
         h.statics.putAll(statics);
-        arrayStores.forEach((k, v) -> h.arrayStores.put(k, new ArrayList<>(v)));
+        h.arrays.putAll(arrays);        // ArrayFormula 不可变（store 返回新公式），浅拷贝安全
         h.arrayLen.putAll(arrayLen);
         return h;
     }

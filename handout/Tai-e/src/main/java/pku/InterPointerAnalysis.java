@@ -32,6 +32,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import javax.management.Query;
+
 public class InterPointerAnalysis {
 
 	private record IField(int h, JField f) {
@@ -134,7 +136,7 @@ public class InterPointerAnalysis {
 		while (changed) {
 			changed = false;
 			for (var e : new ArrayList<>(active.entrySet())) {
-				for (Ctx c : e.getValue()) {
+				for (Ctx c : new ArrayList<>(e.getValue())) {
 					for (Stmt s : e.getKey().getIR().getStmts()) {
 						changed |= apply(c, s, e.getKey());
 					}

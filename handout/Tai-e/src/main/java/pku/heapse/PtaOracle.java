@@ -24,7 +24,7 @@ public class PtaOracle {
         Set<Obj> out = new HashSet<>();
         for (int id : ids)
             if (idToNew.get(id) instanceof New n)
-                out.add(new Obj(n, n.getRValue().getType()));
+                out.add(new Obj(n, n.getRValue().getType(), 0));
         return out;
     }
 
