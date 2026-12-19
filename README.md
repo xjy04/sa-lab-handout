@@ -5,6 +5,13 @@
 ## 1. 项目简介
 
 在 B1（符号执行）和 B2（数组符号执行）的基础上，本项目实现了一个支持对象字段、数组和虚调用的符号执行引擎 HeapSE，并复用 A4 的指针分析结果来提升两处精度：虚调用目标筛选（dispatch）和调用深度截断处的返回值恢复。
+**代码导航**：
+
+| 内容 | 路径 |
+| --- | --- |
+| 符号执行引擎（堆模型、PTA hook、witness 生成、NPE 报告） | [handout/Tai-e/src/main/java/pku/heapse/](handout/Tai-e/src/main/java/pku/heapse/) |
+| 指针分析（A4 实现，本项目增加入口注入与不动点修复） | [handout/Tai-e/src/main/java/pku/InterPointerAnalysis.java](handout/Tai-e/src/main/java/pku/InterPointerAnalysis.java) |
+| 23 个自建语义测试（含判别性测试，与第 3 节一一对应） | [handout/tests/heapse/](handout/tests/heapse/) |
 
 ## 2. 实现要点
 
